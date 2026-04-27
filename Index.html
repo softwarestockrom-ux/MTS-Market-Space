@@ -1,0 +1,869 @@
+<!doctype html>
+<html lang="en" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Media Tech Support Marketplace</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.263.0/dist/umd/lucide.min.js"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="/_sdk/data_sdk.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;font-family:'DM Sans',sans-serif}
+.app-root{height:100%;width:100%;overflow-y:auto;overflow-x:hidden}
+.fade-in{animation:fadeIn .3s ease}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes slideIn{from{transform:translateX(-100%)}to{transform:translateX(0)}}
+.slide-in{animation:slideIn .3s ease}
+.toast{position:fixed;top:20px;right:20px;z-index:9999;padding:12px 20px;border-radius:8px;color:#fff;font-weight:600;animation:fadeIn .3s ease}
+.toast-success{background:#10b981}
+.toast-error{background:#ef4444}
+input:focus,select:focus,textarea:focus{outline:none;ring:2px;border-color:#6366f1}
+.sidebar-link{transition:all .2s}
+.sidebar-link:hover{transform:translateX(4px)}
+.product-card{transition:all .2s}
+.product-card:hover{transform:translateY(-4px);box-shadow:0 12px 24px rgba(0,0,0,.12)}
+::-webkit-scrollbar{width:6px}
+::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:3px}
+</style>
+  <style>body { box-sizing: border-box; }</style>
+ </head>
+ <body class="h-full">
+  <div id="app" class="app-root" style="background:#0f172a;color:#e2e8f0"></div>
+  <script>
+// ==================== STATE ====================
+const defaultConfig = {
+  site_title: 'Media Tech Support',
+  hero_tagline: 'Your one-stop tech marketplace',
+  bg_color: '#0f172a',
+  surface_color: '#1e293b',
+  text_color: '#e2e8f0',
+  primary_color: '#6366f1',
+  secondary_color: '#334155',
+  font_family: 'DM Sans',
+  font_size: 15
+};
+
+let allRecords = [];
+let currentUser = null;
+let currentPage = 'home';
+let pageData = {};
+let sidebarOpen = false;
+
+const CATEGORIES = [
+  { id: 'pc', name: 'PC', icon: 'monitor' },
+  { id: 'laptop', name: 'Laptop', icon: 'laptop' },
+  { id: 'used_devices', name: 'Used Devices', icon: 'smartphone', sub: ['Used Laptop','Mobiles','Computers'] },
+  { id: 'android_tools', name: 'Android Tools', icon: 'wrench', sub: ['Rent','Subscription'] }
+];
+
+// ==================== HELPERS ====================
+const $ = id => document.getElementById(id);
+const app = () => $('app');
+
+function showToast(msg, type='success') {
+  const t = document.createElement('div');
+  t.className = `toast toast-${type}`;
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3000);
+}
+
+function getUsers() { return allRecords.filter(r => r.type === 'user'); }
+function getProducts() { return allRecords.filter(r => r.type === 'product'); }
+function getPayments() { return allRecords.filter(r => r.type === 'payment'); }
+function getSellerPayment(username) { return allRecords.find(r => r.type === 'seller_payment' && r.username === username); }
+
+function validatePassword(p) {
+  return p.length >= 8 && /[a-zA-Z]/.test(p) && /[0-9]/.test(p) && /[^a-zA-Z0-9]/.test(p);
+}
+
+function cfg() { return window.elementSdk?.config || defaultConfig; }
+function c(key) { return cfg()[key] || defaultConfig[key]; }
+
+// ==================== RENDER ENGINE ====================
+function navigate(page, data={}) {
+  currentPage = page;
+  pageData = data;
+  render();
+}
+
+function render() {
+  const root = app();
+  root.style.background = c('bg_color');
+  root.style.color = c('text_color');
+  root.style.fontFamily = `${c('font_family')}, DM Sans, sans-serif`;
+  root.style.fontSize = c('font_size') + 'px';
+
+  switch(currentPage) {
+    case 'home': renderHome(root); break;
+    case 'login': renderLogin(root); break;
+    case 'signup': renderSignup(root); break;
+    case 'product_detail': renderProductDetail(root); break;
+    case 'payment': renderPayment(root); break;
+    case 'payment_proof': renderPaymentProof(root); break;
+    case 'upload': renderUpload(root); break;
+    case 'seller_payment_setup': renderSellerPaymentSetup(root); break;
+    case 'admin': renderAdmin(root); break;
+    case 'profile': renderProfile(root); break;
+    default: renderHome(root);
+  }
+  setTimeout(() => lucide.createIcons(), 50);
+}
+
+// ==================== TOPBAR ====================
+function topbarHTML() {
+  const s = c('surface_color'), p = c('primary_color'), t = c('text_color');
+  return `
+  <header style="background:${s};border-bottom:1px solid ${c('secondary_color')}" class="sticky top-0 z-50 px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <button onclick="toggleSidebar()" class="lg:hidden p-1"><i data-lucide="menu" style="color:${t}"></i></button>
+      <h1 class="font-bold text-lg cursor-pointer" onclick="navigate('home')" style="color:${p};font-family:Space Mono,monospace">${c('site_title')}</h1>
+    </div>
+    <div class="flex items-center gap-3">
+      ${currentUser ? `
+        <button onclick="navigate('profile')" class="flex items-center gap-2 px-3 py-1.5 rounded-lg" style="background:${c('secondary_color')}">
+          <i data-lucide="user" style="width:16px;height:16px;color:${p}"></i>
+          <span class="text-sm hidden sm:inline">${currentUser.username}</span>
+        </button>
+        ${currentUser.role === 'seller' ? `<button onclick="navigate('upload')" class="px-3 py-1.5 rounded-lg text-sm font-semibold text-white" style="background:${p}">+ Upload</button>` : ''}
+        ${currentUser.username === 'admin' ? `<button onclick="navigate('admin')" class="px-3 py-1.5 rounded-lg text-sm font-semibold" style="background:#f59e0b;color:#000">Admin</button>` : ''}
+        <button onclick="logout()" class="px-3 py-1.5 rounded-lg text-sm" style="background:#ef4444;color:#fff">Logout</button>
+      ` : `
+        <button onclick="navigate('login')" class="px-4 py-1.5 rounded-lg text-sm font-semibold text-white" style="background:${p}">Login</button>
+        <button onclick="navigate('signup')" class="px-4 py-1.5 rounded-lg text-sm font-semibold" style="border:1px solid ${p};color:${p}">Sign Up</button>
+      `}
+    </div>
+  </header>`;
+}
+
+function toggleSidebar() { sidebarOpen = !sidebarOpen; render(); }
+
+function sidebarHTML() {
+  const s = c('surface_color'), p = c('primary_color'), sc = c('secondary_color');
+  let html = `<aside class="${sidebarOpen ? 'fixed inset-0 z-40' : 'hidden lg:block'}" style="width:240px;min-width:240px">
+    ${sidebarOpen ? `<div class="fixed inset-0 bg-black/50 z-40" onclick="toggleSidebar()"></div>` : ''}
+    <div class="h-full overflow-y-auto p-4 ${sidebarOpen ? 'fixed left-0 top-0 bottom-0 z-50 slide-in' : ''}" style="background:${s};width:240px">
+      ${sidebarOpen ? `<button onclick="toggleSidebar()" class="mb-4 p-1"><i data-lucide="x"></i></button>` : ''}
+      <h3 class="text-xs uppercase tracking-wider mb-3 font-bold" style="color:${p}">Categories</h3>`;
+
+  CATEGORIES.forEach(cat => {
+    html += `<div class="mb-1">
+      <button onclick="filterCategory('${cat.id}')" class="sidebar-link w-full text-left flex items-center gap-2 px-3 py-2 rounded-lg text-sm" style="color:${c('text_color')};${pageData.filterCat === cat.id ? `background:${p};color:#fff` : ''}">
+        <i data-lucide="${cat.icon}" style="width:16px;height:16px"></i>${cat.name}
+      </button>`;
+    if (cat.sub) {
+      html += `<div class="ml-6">`;
+      cat.sub.forEach(s => {
+        html += `<button onclick="filterSubCategory('${cat.id}','${s}')" class="sidebar-link w-full text-left px-3 py-1.5 rounded text-xs" style="color:${c('text_color')}80;${pageData.filterSub === s ? `color:${p}` : ''}">${s}</button>`;
+      });
+      html += `</div>`;
+    }
+    html += `</div>`;
+  });
+
+  if (currentUser?.role === 'seller') {
+    html += `<div class="mt-6 pt-4" style="border-top:1px solid ${sc}">
+      <h3 class="text-xs uppercase tracking-wider mb-3 font-bold" style="color:${p}">Seller</h3>
+      <button onclick="navigate('seller_payment_setup')" class="sidebar-link w-full text-left flex items-center gap-2 px-3 py-2 rounded-lg text-sm" style="color:${c('text_color')}">
+        <i data-lucide="credit-card" style="width:16px;height:16px"></i>Payment Method
+      </button>
+      <button onclick="navigate('upload')" class="sidebar-link w-full text-left flex items-center gap-2 px-3 py-2 rounded-lg text-sm" style="color:${c('text_color')}">
+        <i data-lucide="upload" style="width:16px;height:16px"></i>Upload Product
+      </button>
+    </div>`;
+  }
+
+  html += `<button onclick="filterCategory('')" class="mt-4 sidebar-link w-full text-left flex items-center gap-2 px-3 py-2 rounded-lg text-sm" style="color:${c('text_color')}">
+    <i data-lucide="home" style="width:16px;height:16px"></i>All Products
+  </button>`;
+  html += `</div></aside>`;
+  return html;
+}
+
+function filterCategory(cat) {
+  pageData.filterCat = cat;
+  pageData.filterSub = '';
+  pageData.search = '';
+  sidebarOpen = false;
+  navigate('home', pageData);
+}
+function filterSubCategory(cat, sub) {
+  pageData.filterCat = cat;
+  pageData.filterSub = sub;
+  pageData.search = '';
+  sidebarOpen = false;
+  navigate('home', pageData);
+}
+
+// ==================== HOME ====================
+function renderHome(root) {
+  const p = c('primary_color'), s = c('surface_color'), sc = c('secondary_color'), t = c('text_color');
+  let products = getProducts();
+  const search = pageData.search || '';
+  const fCat = pageData.filterCat || '';
+  const fSub = pageData.filterSub || '';
+
+  if (fCat) products = products.filter(pr => pr.category === fCat);
+  if (fSub) products = products.filter(pr => pr.sub_category === fSub);
+  if (search) products = products.filter(pr => (pr.product_name||'').toLowerCase().includes(search.toLowerCase()));
+
+  let productsHTML = '';
+  if (products.length === 0) {
+    productsHTML = `<div class="col-span-full text-center py-20 fade-in">
+      <i data-lucide="package" style="width:48px;height:48px;color:${sc};margin:0 auto;display:block"></i>
+      <p class="mt-4" style="color:${t}80">No products found</p>
+    </div>`;
+  } else {
+    products.forEach((pr, i) => {
+      const colors = ['#6366f1','#ec4899','#10b981','#f59e0b','#8b5cf6','#06b6d4'];
+      const bg = colors[i % colors.length];
+      const catLabel = CATEGORIES.find(c=>c.id===pr.category)?.name || pr.category;
+      const isToolRent = pr.category === 'android_tools' && pr.sub_category === 'Rent';
+      const isToolSub = pr.category === 'android_tools' && pr.sub_category === 'Subscription';
+      const priceLabel = isToolRent ? `${pr.rent_price || pr.price}` : (pr.price ? `Rs. ${pr.price}` : '');
+      const durLabel = pr.duration ? `· ${pr.duration}` : '';
+
+      productsHTML += `
+      <div class="product-card rounded-xl overflow-hidden cursor-pointer fade-in" style="background:${s};animation-delay:${i*50}ms" onclick="navigate('product_detail',{productId:'${pr.__backendId}'})">
+        <div class="h-40 flex items-center justify-center" style="background:${bg}20">
+          <i data-lucide="${pr.category==='pc'?'monitor':pr.category==='laptop'?'laptop':pr.category==='used_devices'?'smartphone':'wrench'}" style="width:48px;height:48px;color:${bg}"></i>
+        </div>
+        <div class="p-4">
+          <span class="text-xs px-2 py-0.5 rounded-full font-semibold" style="background:${bg}20;color:${bg}">${catLabel}${pr.sub_category ? ' · '+pr.sub_category : ''}</span>
+          <h3 class="font-bold mt-2 truncate" style="color:${t}">${pr.product_name||'Untitled'}</h3>
+          <p class="text-sm mt-1" style="color:${t}80">${priceLabel} ${durLabel}</p>
+        </div>
+      </div>`;
+    });
+  }
+
+  root.innerHTML = `
+  ${topbarHTML()}
+  <div class="flex" style="height:calc(100% - 56px)">
+    ${sidebarHTML()}
+    <main class="flex-1 overflow-y-auto p-4 lg:p-6">
+      <div class="mb-6 fade-in">
+        <h2 class="text-2xl font-bold mb-1" style="font-family:Space Mono,monospace;color:${p}">${c('hero_tagline')}</h2>
+        <div class="flex gap-2 mt-4 max-w-md">
+          <input id="searchInput" type="text" placeholder="Search products..." value="${search}" class="flex-1 px-4 py-2 rounded-lg text-sm" style="background:${sc};color:${t};border:1px solid ${sc}" onkeyup="if(event.key==='Enter')doSearch()">
+          <button onclick="doSearch()" class="px-4 py-2 rounded-lg font-semibold text-white text-sm" style="background:${p}"><i data-lucide="search" style="width:16px;height:16px"></i></button>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        ${productsHTML}
+      </div>
+    </main>
+  </div>`;
+}
+
+function doSearch() {
+  pageData.search = $('searchInput')?.value || '';
+  navigate('home', pageData);
+}
+
+// ==================== LOGIN ====================
+function renderLogin(root) {
+  const p = c('primary_color'), s = c('surface_color'), sc = c('secondary_color'), t = c('text_color');
+  root.innerHTML = `
+  ${topbarHTML()}
+  <div class="flex items-center justify-center p-6" style="min-height:calc(100% - 56px)">
+    <div class="w-full max-w-sm rounded-2xl p-6 fade-in" style="background:${s}">
+      <h2 class="text-xl font-bold mb-4" style="color:${p}">Login</h2>
+      <form onsubmit="handleLogin(event)">
+        <label class="block text-sm mb-1" style="color:${t}80">Username or Email</label>
+        <input id="loginId" type="text" required class="w-full px-3 py-2 rounded-lg mb-3 text-sm" style="background:${sc};color:${t};border:1px solid ${sc}">
+        <label class="block text-sm mb-1" style="color:${t}80">Password</label>
+        <input id="loginPw" type="password" required class="w-full px-3 py-2 rounded-lg mb-2 text-sm" style="background:${sc};color:${t};border:1px solid ${sc}">
+        <button type="button" onclick="showToast('Password reset: contact admin','error')" class="text-xs mb-4 block" style="color:${p}">Reset Password</button>
+        <button type="submit" class="w-full py-2 rounded-lg font-bold text-white" style="background:${p}">Login</button>
+      </form>
+      <p class="mt-4 text-center text-sm" style="color:${t}80">New here? <button onclick="navigate('signup')" class="font-bold" style="color:${p}">Create Account</button></p>
+    </div>
+  </div>`;
+}
+
+function handleLogin(e) {
+  e.preventDefault();
+  const id = $('loginId').value.trim().toLowerCase();
+  const pw = $('loginPw').value;
+  const user = getUsers().find(u => (u.username?.toLowerCase() === id || u.email?.toLowerCase() === id) && u.password === pw);
+  if (!user) { showToast('Invalid credentials','error'); return; }
+  currentUser = user;
+  showToast(`Welcome back, ${user.full_name||user.username}!`);
+  navigate('home');
+}
+
+function logout() { currentUser = null; navigate('home'); showToast('Logged out'); }
+
+// ==================== SIGNUP ====================
+function renderSignup(root) {
+  const p = c('primary_color'), s = c('surface_color'), sc = c('secondary_color'), t = c('text_color');
+  root.innerHTML = `
+  ${topbarHTML()}
+  <div class="flex items-center justify-center p-6" style="min-height:calc(100% - 56px)">
+    <div class="w-full max-w-md rounded-2xl p-6 fade-in" style="background:${s}">
+      <h2 class="text-xl font-bold mb-4" style="color:${p}">Create Account</h2>
+      <form onsubmit="handleSignup(event)">
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="block text-xs mb-1" style="color:${t}80">Full Name</label><input id="sFullName" required class="w-full px-3 py-2 rounded-lg text-sm" style="background:${sc};color:${t};border:1px solid ${sc}"></div>
+          <div><label class="block text-xs mb-1" style="color:${t}80">Username</label><input id="sUsername" required class="w-full px-3 py-2 rounded-lg text-sm" style="background:${sc};color:${t};border:1px solid ${sc}"></div>
+        </div>
+        <label class="block text-xs mb-1 mt-3" style="color:${t}80">Email</label>
+        <input id="sEmail" type="email" required class="w-full px-3 py-2 rounded-lg text-sm" style="background:${sc};color:${t};border:1px solid ${sc}">
+        <div class="grid grid-cols-2 gap-3 mt-3">
+          <div><label class="block text-xs mb-1" style="color:${t}80">Phone</label><input id="sPhone" required class="w-full px-3 py-2 rounded-lg text-sm" style="background:${sc};color:${t};border:1px solid ${sc}"></div>
+          <div><label class="block text-xs mb-1" style="color:${t}80">Role</label>
+            <select id="sRole" required class="w-full px-3 py-2 rounded-lg text-sm" style="background:${sc};color:${t};border:1px solid ${sc}">
+              <option value="buyer">Buyer</option><option value="seller">Seller</option>
+            </select>
+          </div>
+        </div>
+        <label class="block text-xs mb-1 mt-3" style="color:${t}80">Address</label>
+        <input id="sAddress" required class="w-full px-3 py-2 rounded-lg text-sm" style="background:${sc};color:${t};border:1px solid ${sc}">
+        <div class="grid grid-cols-2 gap-3 mt-3">
+          <div><label class="block text-xs mb-1" style="color:${t}80">Password</label><input id="sPw" type="password" required class="w-full px-3 py-2 rounded-lg text-sm" style="background:${sc};color:${t};border:1px solid ${sc}"></div>
+          <div><label class="block text-xs mb-1" style="color:${t}80">Confirm Password</label><input id="sPw2" type="password" required class="w-full px-3 py-2 rounded-lg text-sm" style="background:${sc};color:${t};border:1px solid ${sc}"></div>
+        </div>
+        <p class="text-xs mt-1" style="color:${t}60">Must contain letters, numbers & symbols (8+ chars)</p>
+        <button id="signupBtn" type="submit" class="w-full py-2 rounded-lg font-bold text-white mt-4" style="background:${p}">Create Account</button>
+      </form>
+      <p class="mt-4 text-center text-sm" style="color:${t}80">Already have an account? <button onclick="navigate('login')" class="font-bold" style="color:${p}">Login</button></p>
+    </div>
+  </div>`;
+}
+
+async function handleSignup(e) {
+  e.preventDefault();
+  const pw = $('sPw').value, pw2 = $('sPw2').value;
+  if (pw !== pw2) { showToast('Passwords do not match','error'); return; }
+  if (!validatePassword(pw)) { showToast('Password must contain letters, numbers & symbols (8+)','error'); return; }
+  const username = $('sUsername').value.trim().toLowerCase();
+  if (getUsers().find(u => u.username === username)) { showToast('Username taken','error'); return; }
+  if (allRecords.length >= 999) { showToast('Storage limit reached','error'); return; }
+  $('signupBtn').disabled = true; $('signupBtn').textContent = 'Creating...';
+  const res = await window.dataSdk.create({
+    type: 'user', username, email: $('sEmail').value.trim(), full_name: $('sFullName').value.trim(),
+    phone: $('sPhone').value.trim(), address: $('sAddress').value.trim(), password: pw,
+    role: $('sRole').value, status: 'active', created_at: new Date().toISOString()
+  });
+  if (res.isOk) { showToast('Account created! Please login.'); navigate('login'); }
+  else { showToast('Error creating account','error'); $('signupBtn').disabled = false; $('signupBtn').textContent = 'Create Account'; }
+}
+
+// ==================== PRODUCT DETAIL ====================
+function renderProductDetail(root) {
+  const p = c('primary_color'), s = c('surface_color'), sc = c('secondary_color'), t = c('text_color');
+  const product = allRecords.find(r => r.__backendId === pageData.productId);
+  if (!product) { root.innerHTML = topbarHTML() + `<div class="p-8 text-center">Product not found. <button onclick="navigate('home')" style="color:${p}">Go back</button></div>`; return; }
+
+  const seller = getUsers().find(u => u.username === product.seller_username);
+  const catLabel = CATEGORIES.find(cc=>cc.id===product.category)?.name || product.category;
+  const isToolRent = product.category === 'android_tools' && product.sub_category === 'Rent';
+  const isToolSub = product.category === 'android_tools' && product.sub_category === 'Subscription';
+  const isTool = isToolRent || isToolSub;
+  const colors = ['#6366f1','#ec4899','#10b981','#f59e0b','#8b5cf6'];
+  const bg = colors[Math.abs(hashCode(product.__backendId)) % colors.length];
+
+  // For tools, user must be logged in
+  let actionHTML = '';
+  if (isTool) {
+    if (!currentUser) {
+      actionHTML = `<p class="text-sm mb-4" style="color:#f59e0b">Please login to access this tool</p>
+        <button onclick="navigate('login')" class="px-6 py-2 rounded-lg font-bold text-white" style="background:${p}">Login to Continue</button>`;
+    } else {
+      if (isToolSub) {
+        actionHTML = `<div class="mb-4">
+          <label class="block text-sm mb-1" style="color:${t}80">Your Email (for tool access)</label>
+          <input id="toolEmail" type="email" placeholder="Enter your email" class="w-full px-3 py-2 rounded-lg text-sm" style="background:${sc};color:${t};border:1px solid ${sc}">
+        </div>
+        <button onclick="proceedToPayment('${product.__backendId}')" class="px-6 py-2 rounded-lg font-bold text-white" style="background:${p}">Subscribe Now</button>`;
+      } else {
+        actionHTML = `<div class="mb-4">
+          <label class="block text-sm mb-1" style="color:${t}80">Your Email (for tool access credentials)</label>
+          <input id="toolEmail" type="email" placeholder="Enter your email" class="w-full px-3 py-2 rounded-lg text-sm" style="background:${sc};color:${t};border:1px solid ${sc}">
+        </div>
+        <button onclick="proceedToPayment('${product.__backendId}')" class="px-6 py-2 rounded-lg font-bold text-white" style="background:${p}">Rent Now</button>`;
+      }
+    }
+  } else {
+    actionHTML = `
+      <button onclick="proceedToPayment('${product.__backendId}')" class="px-6 py-2 rounded-lg font-bold text-white mr-2" style="background:${p}">Buy Now</button>
+      <button onclick="showToast('Added to cart!')" class="px-6 py-2 rounded-lg font-bold" style="border:1px solid ${p};color:${p}">Add to Cart</button>`;
+  }
+
+  root.innerHTML = `
+  ${topbarHTML()}
+  <div class="max-w-3xl mx-auto p-6 fade-in">
+    <button onclick="navigate('home')" class="flex items-center gap-1 text-sm mb-4" style="color:${p}"><i data-lucide="arrow-left" style="width:16px;height:16px"></i>Back</button>
+    <div class="rounded-2xl overflow-hidden" style="background:${s}">
+      <div class="h-56 flex items-center justify-center" style="background:${bg}15">
+        <i data-lucide="${product.category==='pc'?'monitor':product.category==='laptop'?'laptop':product.category==='used_devices'?'smartphone':'wrench'}" style="width:80px;height:80px;color:${bg}"></i>
+      </div>
+      <div class="p-6">
+        <span class="text-xs px-2 py-0.5 rounded-full font-semibold" style="background:${bg}20;color:${bg}">${catLabel}${product.sub_category ? ' · '+product.sub_category : ''}</span>
+        <h2 class="text-2xl font-bold mt-3">${product.product_name||'Untitled'}</h2>
+        ${product.company_name ? `<p class="text-sm mt-1" style="color:${t}80">by ${product.company_name}</p>` : ''}
+        ${product.price ? `<p class="text-xl font-bold mt-3" style="color:${p}">Rs. ${product.price}</p>` : ''}
+        ${product.rent_price ? `<p class="text-xl font-bold mt-3" style="color:${p}">${product.rent_price}</p>` : ''}
+        ${product.duration ? `<p class="text-sm" style="color:${t}80">Duration: ${product.duration}</p>` : ''}
+        ${product.location ? `<p class="text-sm mt-1" style="color:${t}80"><i data-lucide="map-pin" style="width:14px;height:14px;display:inline"></i> ${product.location}</p>` : ''}
+        <div class="mt-4 p-4 rounded-lg" style="background:${sc}">
+          <h3 class="font-bold text-sm mb-2">Description</h3>
+          <p class="text-sm" style="color:${t}cc">${product.description||'No description provided'}</p>
+        </div>
+        ${seller ? `<div class="mt-4 p-4 rounded-lg" style="background:${sc}">
+          <h3 class="font-bold text-sm mb-2">Seller Info</h3>
+          <p class="text-sm" style="color:${t}cc">${seller.full_name||seller.username}</p>
+          <p class="text-xs" style="color:${t}80">Member since ${new Date(seller.created_at).toLocaleDateString()}</p>
+        </div>` : ''}
+        <div class="mt-6">${actionHTML}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function hashCode(s) { let h=0; for(let i=0;i<(s||'').length;i++){h=((h<<5)-h)+(s||'').charCodeAt(i);h|=0;} return h; }
+
+function proceedToPayment(productId) {
+  const email = $('toolEmail')?.value || '';
+  navigate('payment', { productId, buyerEmail: email });
+}
+
+// ==================== PAYMENT PAGE ====================
+function renderPayment(root) {
+  const p = c('primary_color'), s = c('surface_color'), sc = c('secondary_color'), t = c('text_color');
+  const product = allRecords.find(r => r.__backendId === pageData.productId);
+
+  const wallets = [
+    { id: 'nayapay', name: 'NayaPay', account: '03198595421', holder: 'Muhammad Ramzan ul Sami' },
+    { id: 'easypaisa', name: 'Easypaisa', account: '03198595421', holder: 'Muhammad Ramzan Al Sami' },
+    { id: 'jazzcash', name: 'JazzCash', account: '03218595421', holder: 'Muhammad Ramzan Al Sami' }
+  ];
+
+  root.innerHTML = `
+  ${topbarHTML()}
+  <div class="max-w-md mx-auto p-6 fade-in">
+    <button onclick="navigate('product_detail',{productId:'${pageData.productId}'})" class="flex items-center gap-1 text-sm mb-4" style="color:${p}"><i data-lucide="arrow-left" style="width:16px;height:16px"></i>Back</button>
+    <div class="rounded-2xl p-6" style="background:${s}">
+      <h2 class="text-xl font-bold mb-2" style="color:${p}">Payment</h2>
+      ${product ? `<p class="text-sm mb-4" style="color:${t}80">For: ${product.product_name} ${product.price ? '· Rs. '+product.price : ''}</p>` : ''}
+      <label class="block text-sm mb-1" style="color:${t}80">Select Wallet</label>
+      <select id="walletSelect" onchange="showWalletDetail()" class="w-full px-3 py-2 rounded-lg text-sm mb-4" style="background:${sc};color:${t};border:1px solid ${sc}">
+        <option value="">-- Select --</option>
+        ${wallets.map(w => `<option value="${w.id}">${w.name}</option>`).join('')}
+      </select>
+      <div id="walletDetail"></div>
+    </div>
+  </div>`;
+
+  window.showWalletDetail = function() {
+    const sel = $('walletSelect').value;
+    const w = wallets.find(ww => ww.id === sel);
+    const det = $('walletDetail');
+    if (!w) { det.innerHTML = ''; return; }
+    det.innerHTML = `
+    <div class="p-4 rounded-lg mb-4 fade-in" style="background:${sc}">
+      <h3 class="font-bold text-sm mb-2" style="color:${p}">${w.name} Details</h3>
+      <p class="text-sm"><span style="color:${t}80">Account Number:</span> <strong>${w.account}</strong></p>
+      <p class="text-sm"><span style="color:${t}80">Account Name:</span> <strong>${w.holder}</strong></p>
+    </div>
+    <button onclick="navigate('payment_proof',{productId:'${pageData.productId}',wallet:'${w.id}',walletName:'${w.name}',buyerEmail:'${pageData.buyerEmail||''}'})" class="w-full py-2 rounded-lg font-bold text-white" style="background:${p}">I Have Sent</button>`;
+    lucide.createIcons();
+  };
+}
+
+// ==================== PAYMENT PROOF ====================
+function renderPaymentProof(root) {
+  const p = c('primary_color'), s = c('surface_color'), sc = c('secondary_color'), t = c('text_color');
+  root.innerHTML = `
+  ${topbarHTML()}
+  <div class="max-w-md mx-auto p-6 fade-in">
+    <div class="rounded-2xl p-6" style="background:${s}">
+      <h2 class="text-xl font-bold mb-4" style="color:${p}">Payment Proof</h2>
+      <form onsubmit="submitPaymentProof(event)">
+        <label class="block text-xs mb-1" style="color:${t}80">Amount Sent (Rs.)</label>
+        <input id="ppAmount" type="number" required class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+        <label class="block text-xs mb-1" style="color:${t}80">Payment Method</label>
+        <input value="${pageData.walletName||''}" disabled class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t}80;border:1px solid ${sc}">
+        <label class="block text-xs mb-1" style="color:${t}80">Transaction ID / Reference Number</label>
+        <input id="ppTrxn" type="text" required class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+        <label class="block text-xs mb-1" style="color:${t}80">Upload Screenshot</label>
+        <div class="w-full px-3 py-6 rounded-lg text-sm mb-3 text-center cursor-pointer" style="background:${sc};border:2px dashed ${p}40;color:${t}80" onclick="$('ppFile').click()">
+          <i data-lucide="upload" style="width:24px;height:24px;margin:0 auto;display:block;color:${p}"></i>
+          <p class="text-xs mt-2" id="ppFileName">Click to select screenshot</p>
+          <input id="ppFile" type="file" accept="image/*" class="hidden" onchange="$('ppFileName').textContent=this.files[0]?.name||'Click to select screenshot'">
+        </div>
+        <label class="block text-xs mb-1" style="color:${t}80">Your Email</label>
+        <input id="ppEmail" type="email" required value="${pageData.buyerEmail||''}" class="w-full px-3 py-2 rounded-lg text-sm mb-4" style="background:${sc};color:${t};border:1px solid ${sc}">
+        <button id="ppSubmitBtn" type="submit" class="w-full py-2 rounded-lg font-bold text-white" style="background:${p}">Submit</button>
+      </form>
+    </div>
+  </div>`;
+}
+
+async function submitPaymentProof(e) {
+  e.preventDefault();
+  if (allRecords.length >= 999) { showToast('Storage limit reached','error'); return; }
+  $('ppSubmitBtn').disabled = true; $('ppSubmitBtn').textContent = 'Submitting...';
+  const res = await window.dataSdk.create({
+    type: 'payment', product_name: '', amount_sent: $('ppAmount').value,
+    payment_method: pageData.walletName || '', trxn_id: $('ppTrxn').value,
+    buyer_email: $('ppEmail').value, status: 'pending',
+    seller_username: '', created_at: new Date().toISOString()
+  });
+  if (res.isOk) {
+    showToast('Payment proof submitted! Redirecting...');
+    setTimeout(() => navigate('home'), 5000);
+    $('ppSubmitBtn').textContent = 'Submitted ✓';
+    $('ppSubmitBtn').style.background = '#10b981';
+  } else {
+    showToast('Error submitting','error');
+    $('ppSubmitBtn').disabled = false; $('ppSubmitBtn').textContent = 'Submit';
+  }
+}
+
+// ==================== UPLOAD PRODUCT ====================
+function renderUpload(root) {
+  if (!currentUser || currentUser.role !== 'seller') { navigate('login'); return; }
+  const p = c('primary_color'), s = c('surface_color'), sc = c('secondary_color'), t = c('text_color');
+
+  root.innerHTML = `
+  ${topbarHTML()}
+  <div class="max-w-lg mx-auto p-6 fade-in">
+    <div class="rounded-2xl p-6" style="background:${s}">
+      <h2 class="text-xl font-bold mb-4" style="color:${p}">Upload Product / Tool</h2>
+      <label class="block text-xs mb-1" style="color:${t}80">Category</label>
+      <select id="upCat" onchange="updateUploadForm()" required class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+        <option value="">Select</option>
+        <option value="pc">PC</option><option value="laptop">Laptop</option>
+        <option value="used_devices">Used Devices</option><option value="android_tools">Android Tools</option>
+      </select>
+      <div id="upSubCatWrap" class="hidden">
+        <label class="block text-xs mb-1" style="color:${t}80">Sub-Category</label>
+        <select id="upSubCat" onchange="updateUploadForm()" class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+          <option value="">Select</option>
+        </select>
+      </div>
+      <div id="upFormFields"></div>
+    </div>
+  </div>`;
+
+  window.updateUploadForm = function() {
+    const cat = $('upCat').value;
+    const subWrap = $('upSubCatWrap');
+    const fieldsDiv = $('upFormFields');
+    const catObj = CATEGORIES.find(cc => cc.id === cat);
+
+    if (catObj?.sub) {
+      subWrap.classList.remove('hidden');
+      $('upSubCat').innerHTML = '<option value="">Select</option>' + catObj.sub.map(s => `<option value="${s}">${s}</option>`).join('');
+    } else {
+      subWrap.classList.add('hidden');
+    }
+
+    const sub = $('upSubCat')?.value || '';
+    const isToolRent = cat === 'android_tools' && sub === 'Rent';
+    const isToolSub = cat === 'android_tools' && sub === 'Subscription';
+    const isDevice = cat === 'pc' || cat === 'laptop' || cat === 'used_devices';
+
+    let html = '';
+    if (isDevice) {
+      html = `
+      <label class="block text-xs mb-1" style="color:${t}80">Product Images (6 required)</label>
+      <div class="grid grid-cols-3 gap-2 mb-3">${[1,2,3,4,5,6].map(i => `
+        <div class="h-20 rounded-lg flex items-center justify-center cursor-pointer" style="background:${sc};border:1px dashed ${p}40" onclick="this.querySelector('input').click()">
+          <span class="text-xs" style="color:${t}60" id="upImg${i}Label">Image ${i}</span>
+          <input type="file" accept="image/*" class="hidden" onchange="document.getElementById('upImg${i}Label').textContent=this.files[0]?.name||'Image ${i}'">
+        </div>`).join('')}</div>
+      <label class="block text-xs mb-1" style="color:${t}80">Product Name</label>
+      <input id="upName" required class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <label class="block text-xs mb-1" style="color:${t}80">Company Name</label>
+      <input id="upCompany" class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <label class="block text-xs mb-1" style="color:${t}80">Description</label>
+      <textarea id="upDesc" rows="3" class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}"></textarea>
+      <label class="block text-xs mb-1" style="color:${t}80">Price (Rs.)</label>
+      <input id="upPrice" type="number" required class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <label class="block text-xs mb-1" style="color:${t}80">Location</label>
+      <input id="upLocation" class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <button id="upSubmitBtn" onclick="submitProduct()" class="w-full py-2 rounded-lg font-bold text-white" style="background:${p}">Upload Product</button>`;
+    } else if (isToolSub) {
+      html = `
+      <label class="block text-xs mb-1" style="color:${t}80">Tool Screenshots (4 required)</label>
+      <div class="grid grid-cols-2 gap-2 mb-3">${[1,2,3,4].map(i => `
+        <div class="h-20 rounded-lg flex items-center justify-center cursor-pointer" style="background:${sc};border:1px dashed ${p}40" onclick="this.querySelector('input').click()">
+          <span class="text-xs" style="color:${t}60" id="upTImg${i}Label">Screenshot ${i}</span>
+          <input type="file" accept="image/*" class="hidden" onchange="document.getElementById('upTImg${i}Label').textContent=this.files[0]?.name||'Screenshot ${i}'">
+        </div>`).join('')}</div>
+      <label class="block text-xs mb-1" style="color:${t}80">Tool Name</label>
+      <input id="upName" required class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <label class="block text-xs mb-1" style="color:${t}80">Description</label>
+      <textarea id="upDesc" rows="3" class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}"></textarea>
+      <label class="block text-xs mb-1" style="color:${t}80">Subscription Duration (e.g. 3 months)</label>
+      <input id="upDuration" required class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <label class="block text-xs mb-1" style="color:${t}80">Price (Rs.)</label>
+      <input id="upPrice" type="number" required class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <button id="upSubmitBtn" onclick="submitProduct()" class="w-full py-2 rounded-lg font-bold text-white" style="background:${p}">Upload Tool</button>`;
+    } else if (isToolRent) {
+      html = `
+      <label class="block text-xs mb-1" style="color:${t}80">Tool Images (5 required)</label>
+      <div class="grid grid-cols-3 gap-2 mb-3">${[1,2,3,4,5].map(i => `
+        <div class="h-20 rounded-lg flex items-center justify-center cursor-pointer" style="background:${sc};border:1px dashed ${p}40" onclick="this.querySelector('input').click()">
+          <span class="text-xs" style="color:${t}60">Image ${i}</span>
+          <input type="file" accept="image/*" class="hidden">
+        </div>`).join('')}</div>
+      <label class="block text-xs mb-1" style="color:${t}80">Tool Name</label>
+      <input id="upName" required class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <label class="block text-xs mb-1" style="color:${t}80">Description</label>
+      <textarea id="upDesc" rows="3" class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}"></textarea>
+      <label class="block text-xs mb-1" style="color:${t}80">Rent Duration (e.g. per day, per hour)</label>
+      <input id="upDuration" required class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <label class="block text-xs mb-1" style="color:${t}80">Price (per day/hour in Rs.)</label>
+      <input id="upPrice" required class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <button id="upSubmitBtn" onclick="submitProduct()" class="w-full py-2 rounded-lg font-bold text-white" style="background:${p}">Upload Tool</button>`;
+    }
+    fieldsDiv.innerHTML = html;
+    lucide.createIcons();
+  };
+}
+
+async function submitProduct() {
+  if (allRecords.length >= 999) { showToast('Storage limit reached','error'); return; }
+  const cat = $('upCat').value;
+  const sub = $('upSubCat')?.value || '';
+  const name = $('upName')?.value?.trim();
+  if (!name) { showToast('Product name required','error'); return; }
+
+  const btn = $('upSubmitBtn');
+  btn.disabled = true; btn.textContent = 'Uploading...';
+
+  const data = {
+    type: 'product', category: cat, sub_category: sub,
+    product_name: name, company_name: $('upCompany')?.value?.trim() || '',
+    description: $('upDesc')?.value?.trim() || '', price: $('upPrice')?.value || '',
+    location: $('upLocation')?.value?.trim() || '', duration: $('upDuration')?.value?.trim() || '',
+    rent_price: (cat==='android_tools' && sub==='Rent') ? ($('upPrice')?.value||'') + '/period' : '',
+    seller_username: currentUser.username, status: 'active', created_at: new Date().toISOString()
+  };
+
+  const res = await window.dataSdk.create(data);
+  if (res.isOk) { showToast('Product uploaded!'); navigate('home'); }
+  else { showToast('Upload failed','error'); btn.disabled = false; btn.textContent = 'Upload'; }
+}
+
+// ==================== SELLER PAYMENT SETUP ====================
+function renderSellerPaymentSetup(root) {
+  if (!currentUser || currentUser.role !== 'seller') { navigate('login'); return; }
+  const p = c('primary_color'), s = c('surface_color'), sc = c('secondary_color'), t = c('text_color');
+  const existing = getSellerPayment(currentUser.username);
+
+  root.innerHTML = `
+  ${topbarHTML()}
+  <div class="max-w-md mx-auto p-6 fade-in">
+    <div class="rounded-2xl p-6" style="background:${s}">
+      <h2 class="text-xl font-bold mb-4" style="color:${p}">Payment Method Setup</h2>
+      <p class="text-sm mb-4" style="color:${t}80">Choose how you want to get paid</p>
+      <select id="spMethod" onchange="updateSellerPaymentForm()" class="w-full px-3 py-2 rounded-lg text-sm mb-4" style="background:${sc};color:${t};border:1px solid ${sc}">
+        <option value="">Select</option>
+        <option value="bank">Bank Transfer</option>
+        <option value="easypaisa">Easypaisa</option>
+        <option value="jazzcash">JazzCash</option>
+        <option value="nayapay">NayaPay</option>
+        <option value="sadapay">SadaPay</option>
+      </select>
+      <div id="spFields"></div>
+    </div>
+  </div>`;
+
+  window.updateSellerPaymentForm = function() {
+    const method = $('spMethod').value;
+    const f = $('spFields');
+    if (!method) { f.innerHTML = ''; return; }
+
+    if (method === 'bank') {
+      f.innerHTML = `
+      <label class="block text-xs mb-1" style="color:${t}80">Bank Name</label>
+      <input id="spBankName" class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <label class="block text-xs mb-1" style="color:${t}80">IBAN / Account Number</label>
+      <input id="spIban" class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <label class="block text-xs mb-1" style="color:${t}80">Account Holder Name</label>
+      <input id="spHolder" class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <label class="block text-xs mb-1" style="color:${t}80">Contact Number</label>
+      <input id="spContact" class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <button id="spSaveBtn" onclick="saveSellerPayment()" class="w-full py-2 rounded-lg font-bold text-white" style="background:${p}">Save</button>`;
+    } else {
+      f.innerHTML = `
+      <label class="block text-xs mb-1" style="color:${t}80">Wallet</label>
+      <select id="spWallet" class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+        <option value="${method}">${method.charAt(0).toUpperCase()+method.slice(1)}</option>
+      </select>
+      <label class="block text-xs mb-1" style="color:${t}80">Account Name</label>
+      <input id="spHolder" class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <label class="block text-xs mb-1" style="color:${t}80">Account Number</label>
+      <input id="spIban" class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <label class="block text-xs mb-1" style="color:${t}80">Contact Number</label>
+      <input id="spContact" class="w-full px-3 py-2 rounded-lg text-sm mb-3" style="background:${sc};color:${t};border:1px solid ${sc}">
+      <button id="spSaveBtn" onclick="saveSellerPayment()" class="w-full py-2 rounded-lg font-bold text-white" style="background:${p}">Save</button>`;
+    }
+  };
+}
+
+async function saveSellerPayment() {
+  if (allRecords.length >= 999) { showToast('Storage limit reached','error'); return; }
+  const btn = $('spSaveBtn'); btn.disabled = true; btn.textContent = 'Saving...';
+  const detail = JSON.stringify({
+    method: $('spMethod').value, bank: $('spBankName')?.value||'',
+    iban: $('spIban')?.value||'', holder: $('spHolder')?.value||'', contact: $('spContact')?.value||'',
+    wallet: $('spWallet')?.value||''
+  });
+  const existing = getSellerPayment(currentUser.username);
+  let res;
+  if (existing) {
+    res = await window.dataSdk.update({...existing, payment_detail: detail});
+  } else {
+    res = await window.dataSdk.create({
+      type: 'seller_payment', username: currentUser.username, payment_method: $('spMethod').value,
+      payment_detail: detail, created_at: new Date().toISOString()
+    });
+  }
+  if (res.isOk) { showToast('Payment method saved!'); navigate('home'); }
+  else { showToast('Error saving','error'); btn.disabled = false; btn.textContent = 'Save'; }
+}
+
+// ==================== PROFILE ====================
+function renderProfile(root) {
+  if (!currentUser) { navigate('login'); return; }
+  const p = c('primary_color'), s = c('surface_color'), sc = c('secondary_color'), t = c('text_color');
+  const myProducts = getProducts().filter(pr => pr.seller_username === currentUser.username);
+
+  root.innerHTML = `
+  ${topbarHTML()}
+  <div class="max-w-lg mx-auto p-6 fade-in">
+    <div class="rounded-2xl p-6 mb-4" style="background:${s}">
+      <div class="flex items-center gap-4 mb-4">
+        <div class="w-16 h-16 rounded-full flex items-center justify-center font-bold text-2xl" style="background:${p};color:#fff">${(currentUser.full_name||currentUser.username).charAt(0).toUpperCase()}</div>
+        <div>
+          <h2 class="text-xl font-bold">${currentUser.full_name||currentUser.username}</h2>
+          <span class="text-xs px-2 py-0.5 rounded-full" style="background:${p}30;color:${p}">${currentUser.role}</span>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-3 text-sm">
+        <div><span style="color:${t}80">Username:</span><br>${currentUser.username}</div>
+        <div><span style="color:${t}80">Email:</span><br>${currentUser.email}</div>
+        <div><span style="color:${t}80">Phone:</span><br>${currentUser.phone}</div>
+        <div><span style="color:${t}80">Address:</span><br>${currentUser.address}</div>
+      </div>
+    </div>
+    ${currentUser.role === 'seller' ? `
+    <div class="rounded-2xl p-6" style="background:${s}">
+      <h3 class="font-bold mb-3" style="color:${p}">My Products (${myProducts.length})</h3>
+      ${myProducts.length === 0 ? '<p class="text-sm" style="opacity:.6">No products yet</p>' :
+        myProducts.map(pr => `<div class="p-3 rounded-lg mb-2 flex justify-between items-center" style="background:${sc}">
+          <span class="text-sm">${pr.product_name}</span>
+          <span class="text-xs" style="color:${t}80">${pr.category}</span>
+        </div>`).join('')}
+    </div>` : ''}
+  </div>`;
+}
+
+// ==================== ADMIN ====================
+function renderAdmin(root) {
+  if (!currentUser || currentUser.username !== 'admin') { navigate('login'); return; }
+  const p = c('primary_color'), s = c('surface_color'), sc = c('secondary_color'), t = c('text_color');
+  const users = getUsers();
+  const products = getProducts();
+  const payments = getPayments();
+  const tab = pageData.adminTab || 'users';
+
+  const tabBtn = (id, label) => `<button onclick="pageData.adminTab='${id}';render()" class="px-4 py-2 rounded-lg text-sm font-semibold" style="${tab===id ? `background:${p};color:#fff` : `background:${sc};color:${t}`}">${label}</button>`;
+
+  let content = '';
+  if (tab === 'users') {
+    content = users.map(u => `<div class="p-3 rounded-lg mb-2 flex justify-between items-center text-sm" style="background:${sc}">
+      <div><strong>${u.full_name||u.username}</strong> · ${u.role} · ${u.email}</div>
+      <button onclick="deleteRecord('${u.__backendId}')" class="text-xs px-2 py-1 rounded" style="background:#ef444430;color:#ef4444">Delete</button>
+    </div>`).join('') || '<p class="text-sm" style="opacity:.6">No users</p>';
+  } else if (tab === 'products') {
+    content = products.map(pr => `<div class="p-3 rounded-lg mb-2 flex justify-between items-center text-sm" style="background:${sc}">
+      <div><strong>${pr.product_name}</strong> · ${pr.category} · by ${pr.seller_username}</div>
+      <button onclick="deleteRecord('${pr.__backendId}')" class="text-xs px-2 py-1 rounded" style="background:#ef444430;color:#ef4444">Delete</button>
+    </div>`).join('') || '<p class="text-sm" style="opacity:.6">No products</p>';
+  } else {
+    content = payments.map(pm => `<div class="p-3 rounded-lg mb-2 text-sm" style="background:${sc}">
+      <div>Rs. ${pm.amount_sent} via ${pm.payment_method} · TxnID: ${pm.trxn_id} · ${pm.buyer_email}</div>
+      <div class="mt-1"><span class="text-xs px-2 py-0.5 rounded" style="background:#f59e0b30;color:#f59e0b">${pm.status}</span>
+        <button onclick="approvePayment('${pm.__backendId}')" class="text-xs px-2 py-1 rounded ml-2" style="background:#10b98130;color:#10b981">Approve</button>
+        <button onclick="deleteRecord('${pm.__backendId}')" class="text-xs px-2 py-1 rounded ml-1" style="background:#ef444430;color:#ef4444">Delete</button>
+      </div>
+    </div>`).join('') || '<p class="text-sm" style="opacity:.6">No payments</p>';
+  }
+
+  root.innerHTML = `
+  ${topbarHTML()}
+  <div class="max-w-3xl mx-auto p-6 fade-in">
+    <h2 class="text-xl font-bold mb-4" style="color:#f59e0b;font-family:Space Mono,monospace">Admin Panel</h2>
+    <div class="flex gap-2 mb-4">${tabBtn('users','Users ('+users.length+')')}${tabBtn('products','Products ('+products.length+')')}${tabBtn('payments','Payments ('+payments.length+')')}</div>
+    <div class="rounded-2xl p-4" style="background:${s}">${content}</div>
+  </div>`;
+}
+
+async function deleteRecord(id) {
+  const rec = allRecords.find(r => r.__backendId === id);
+  if (!rec) return;
+  const res = await window.dataSdk.delete(rec);
+  if (res.isOk) showToast('Deleted');
+  else showToast('Error','error');
+}
+
+async function approvePayment(id) {
+  const rec = allRecords.find(r => r.__backendId === id);
+  if (!rec) return;
+  const res = await window.dataSdk.update({...rec, status: 'approved'});
+  if (res.isOk) showToast('Approved');
+  else showToast('Error','error');
+}
+
+// ==================== SDK INIT ====================
+const dataHandler = {
+  onDataChanged(data) {
+    allRecords = data;
+    // Re-login if user was logged in
+    if (currentUser) {
+      const updated = data.find(r => r.__backendId === currentUser.__backendId);
+      if (updated) currentUser = updated;
+    }
+    render();
+  }
+};
+
+(async () => {
+  await window.dataSdk.init(dataHandler);
+
+  window.elementSdk.init({
+    defaultConfig,
+    onConfigChange: async (config) => { render(); },
+    mapToCapabilities: (config) => ({
+      recolorables: [
+        { get: () => config.bg_color || defaultConfig.bg_color, set: v => { config.bg_color = v; window.elementSdk.setConfig({bg_color:v}); }},
+        { get: () => config.surface_color || defaultConfig.surface_color, set: v => { config.surface_color = v; window.elementSdk.setConfig({surface_color:v}); }},
+        { get: () => config.text_color || defaultConfig.text_color, set: v => { config.text_color = v; window.elementSdk.setConfig({text_color:v}); }},
+        { get: () => config.primary_color || defaultConfig.primary_color, set: v => { config.primary_color = v; window.elementSdk.setConfig({primary_color:v}); }},
+        { get: () => config.secondary_color || defaultConfig.secondary_color, set: v => { config.secondary_color = v; window.elementSdk.setConfig({secondary_color:v}); }}
+      ],
+      borderables: [],
+      fontEditable: { get: () => config.font_family || defaultConfig.font_family, set: v => { config.font_family = v; window.elementSdk.setConfig({font_family:v}); }},
+      fontSizeable: { get: () => config.font_size || defaultConfig.font_size, set: v => { config.font_size = v; window.elementSdk.setConfig({font_size:v}); }}
+    }),
+    mapToEditPanelValues: (config) => new Map([
+      ['site_title', config.site_title || defaultConfig.site_title],
+      ['hero_tagline', config.hero_tagline || defaultConfig.hero_tagline]
+    ])
+  });
+
+  render();
+})();
+</script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9f2e1b156704d04d',t:'MTc3NzI5NTgyOS4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
